@@ -1,7 +1,7 @@
 let listaUsuarios = [];
 
 document.addEventListener('DOMContentLoaded', async () => {
-    await verificarAcessoAdmin();
+    if (!await verificarAcessoAdmin()) return;
     await carregarUsuarios();
 
     // Evento de pesquisa
@@ -18,21 +18,23 @@ async function verificarAcessoAdmin() {
     
     if (!session) {
         window.location.href = 'index.html';
-        return;
+        return false;
     }
 
     const { data, error } = await supabase
         .from('usuarios')
-        .select('nome, tipo')
+        .select('nome, tipo, ativo')
         .eq('id', session.user.id)
         .single();
 
-    if (error || !data || data.tipo !== 'Administrador') {
+    if (error || !data || data.ativo !== true || data.tipo !== 'Administrador') {
         alert('Acesso negado. Apenas administradores podem acessar esta página.');
         await supabase.auth.signOut();
         window.location.href = 'index.html';
+        return false;
     } else {
         document.getElementById('nome-admin').textContent = `Olá, ${data.nome}`;
+        return true;
     }
 }
 
@@ -61,7 +63,7 @@ function renderizarTabela(filtro = '') {
     );
 
     if (usuariosFiltrados.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="7" style="text-align: center;">Nenhum usuário encontrado.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="8" style="text-align: center;">Nenhum usuário encontrado.</td></tr>';
         return;
     }
 
@@ -80,24 +82,28 @@ function renderizarTabela(filtro = '') {
         const tr = document.createElement('tr');
         tr.style.opacity = user.ativo ? '1' : '0.5';
 
-        // Verifica se a propriedade existe (pode ser null/false em usuários antigos)
-        const materiaisStatus = user.materiais_acessados ? '<span style="color: var(--sucesso); font-weight: bold;">Acessado ✓</span>' : '<span style="color: var(--texto-claro);">Não acessado</span>';
-
-        tr.innerHTML = `
-            <td>${user.nome}</td>
-            <td>${user.email}</td>
-            <td>${user.tipo}</td>
-            <td><span class="status-badge ${classeStatus}">${user.status_integracao}</span></td>
-            <td>${materiaisStatus}</td>
-            <td>${pontuacao}</td>
-            <td>${dataFormatada}</td>
-            <td>
-                <button class="btn-small ${user.ativo ? 'btn-desativar' : 'btn-ativar'}" 
-                        onclick="alternarStatusUsuario('${user.id}', ${user.ativo})">
-                    ${user.ativo ? 'Desativar' : 'Ativar'}
-                </button>
-            </td>
-        `;
+        const valores = [user.nome, user.email, user.tipo, user.status_integracao,
+            user.materiais_acessados ? 'Acessado ✓' : 'Não acessado',
+            pontuacao, dataFormatada];
+        valores.forEach((valor, indice) => {
+            const td = document.createElement('td');
+            if (indice === 3) {
+                const badge = document.createElement('span');
+                badge.className = `status-badge ${classeStatus}`;
+                badge.textContent = valor;
+                td.appendChild(badge);
+            } else {
+                td.textContent = valor;
+            }
+            tr.appendChild(td);
+        });
+        const acoes = document.createElement('td');
+        const botao = document.createElement('button');
+        botao.className = `btn-small ${user.ativo ? 'btn-desativar' : 'btn-ativar'}`;
+        botao.textContent = user.ativo ? 'Desativar' : 'Ativar';
+        botao.addEventListener('click', () => alternarStatusUsuario(user.id, user.ativo));
+        acoes.appendChild(botao);
+        tr.appendChild(acoes);
         tbody.appendChild(tr);
     });
 }
