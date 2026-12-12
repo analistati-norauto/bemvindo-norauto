@@ -41,7 +41,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     throw new Error('Perfil de usuário não encontrado no sistema.');
                 }
 
-                if (userData.ativo === false) {
+                if (userData.ativo !== true) {
                     await supabase.auth.signOut();
                     throw new Error('Sua conta foi desativada. Contate a administração.');
                 }
@@ -52,6 +52,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 } else if (userData.tipo === 'Motorista') {
                     window.location.href = 'boas-vindas.html';
                 } else {
+                    await supabase.auth.signOut();
                     throw new Error('Tipo de usuário inválido.');
                 }
 
@@ -81,15 +82,20 @@ document.addEventListener('DOMContentLoaded', () => {
     async function verificarSessaoAtiva() {
         const { data: { session } } = await supabase.auth.getSession();
         
-        if (session && window.location.pathname.includes('index.html')) {
+        if (session && formLogin) {
             // Se já tem sessão, verifica o tipo e redireciona (evita ter que logar de novo)
             const { data } = await supabase
                 .from('usuarios')
-                .select('tipo')
+                .select('tipo, ativo')
                 .eq('id', session.user.id)
                 .single();
                 
-            if (data && data.tipo === 'Administrador') {
+            if (!data || data.ativo !== true) {
+                await supabase.auth.signOut();
+                return;
+            }
+
+            if (data.tipo === 'Administrador') {
                 window.location.href = 'admin.html';
             } else if (data && data.tipo === 'Motorista') {
                 window.location.href = 'boas-vindas.html';
@@ -101,5 +107,6 @@ document.addEventListener('DOMContentLoaded', () => {
 // Função global para fazer logout (usada em outras telas)
 async function fazerLogout() {
     await supabase.auth.signOut();
+    sessionStorage.removeItem('acertosQuiz');
     window.location.href = 'index.html';
 }

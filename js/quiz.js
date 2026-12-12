@@ -7,7 +7,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     // A página de resultado também usa esse JS, então verificamos onde estamos
     const isResultado = window.location.pathname.includes('resultado.html');
     
-    await verificarSessao(isResultado);
+    if (!await verificarSessao(isResultado)) return;
 
     if (!isResultado) {
         renderizarPergunta();
@@ -21,18 +21,18 @@ async function verificarSessao(isResultado) {
     
     if (!session) {
         window.location.href = 'index.html';
-        return;
+        return false;
     }
 
     const { data, error } = await supabase
         .from('usuarios')
-        .select('id, nome, tipo, status_integracao, pontuacao_quiz')
+        .select('id, nome, tipo, status_integracao, pontuacao_quiz, ativo')
         .eq('id', session.user.id)
         .single();
 
-    if (error || !data || data.tipo !== 'Motorista') {
-        window.location.href = 'index.html';
-        return;
+    if (error || !data || data.ativo !== true || data.tipo !== 'Motorista') {
+        await fazerLogout();
+        return false;
     }
 
     usuarioLogadoId = data.id;
@@ -42,7 +42,13 @@ async function verificarSessao(isResultado) {
     // Se tentar acessar o quiz já tendo concluído
     if (!isResultado && data.status_integracao === 'Concluído') {
         window.location.href = 'resultado.html';
+        return false;
     }
+    if (isResultado && data.status_integracao !== 'Concluído') {
+        window.location.href = 'boas-vindas.html';
+        return false;
+    }
+    return true;
 }
 
 // ---------------- LÓGICA DO QUIZ ----------------
@@ -145,8 +151,6 @@ async function finalizarQuiz() {
         btn.disabled = false;
         btn.textContent = 'Finalizar quiz';
     } else {
-        // Guarda acertos temporariamente na sessão para exibir na tela final
-        sessionStorage.setItem('acertosQuiz', acertos);
         window.location.href = 'resultado.html';
     }
 }
@@ -154,25 +158,35 @@ async function finalizarQuiz() {
 // ---------------- LÓGICA DO RESULTADO ----------------
 async function exibirResultadoFinal() {
     // Busca dados atualizados
-    const { data } = await supabase
+    const { data, error } = await supabase
         .from('usuarios')
         .select('pontuacao_quiz')
         .eq('id', usuarioLogadoId)
         .single();
 
-    const acertos = sessionStorage.getItem('acertosQuiz') || Math.round((data.pontuacao_quiz / 100) * PERGUNTAS_QUIZ.length);
+    if (error || !data || data.pontuacao_quiz == null) {
+        document.getElementById('resultado-texto').textContent = 'Não foi possível carregar o resultado. Recarregue a página para tentar novamente.';
+        return;
+    }
+    const pontuacao = Number(data.pontuacao_quiz);
+    if (!Number.isFinite(pontuacao) || pontuacao < 0 || pontuacao > 100) {
+        document.getElementById('resultado-texto').textContent = 'Pontuação indisponível. Contate a administração.';
+        return;
+    }
+    const acertos = Math.round((pontuacao / 100) * PERGUNTAS_QUIZ.length);
     const total = PERGUNTAS_QUIZ.length;
 
     const divResultado = document.getElementById('resultado-texto');
     if(divResultado) {
         divResultado.innerHTML = `
-            <h2 style="color: var(--azul-escuro); margin-bottom: 20px;">Parabéns, ${usuarioNome}!</h2>
+            <h2 style="color: var(--azul-escuro); margin-bottom: 20px;"><span id="saudacao-resultado"></span></h2>
             <p class="welcome-text">Você concluiu a integração da NORAUTO RENT A CAR.</p>
             
             <div style="background: var(--fundo); padding: 20px; border-radius: 8px; margin: 30px 0;">
                 <p style="font-size: 18px; margin-bottom: 10px;"><strong>Resultado:</strong> ${acertos} de ${total} respostas corretas.</p>
-                <p style="font-size: 18px;"><strong>Pontuação:</strong> <span style="color: var(--sucesso); font-weight: bold; font-size: 24px;">${data.pontuacao_quiz}%</span></p>
+                <p style="font-size: 18px;"><strong>Pontuação:</strong> <span style="color: var(--sucesso); font-weight: bold; font-size: 24px;">${pontuacao}%</span></p>
             </div>
         `;
+        document.getElementById('saudacao-resultado').textContent = `Parabéns, ${usuarioNome}!`;
     }
 }

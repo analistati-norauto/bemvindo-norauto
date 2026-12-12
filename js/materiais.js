@@ -9,7 +9,7 @@ const canvas = document.getElementById('pdf-canvas');
 const ctx = canvas.getContext('2d');
 
 document.addEventListener('DOMContentLoaded', async () => {
-    await verificarSessaoERegistrarAcesso();
+    if (!await verificarSessaoERegistrarAcesso()) return;
     configurarBotaoDownload();
     carregarApresentacao();
 });
@@ -19,23 +19,25 @@ async function verificarSessaoERegistrarAcesso() {
     
     if (!session) {
         window.location.href = 'index.html';
-        return;
+        return false;
     }
 
     const { data, error } = await supabase
         .from('usuarios')
-        .select('nome, tipo, status_integracao')
+        .select('nome, tipo, status_integracao, ativo')
         .eq('id', session.user.id)
         .single();
 
-    if (error || !data || data.tipo !== 'Motorista') {
+    if (error || !data || data.ativo !== true || data.tipo !== 'Motorista') {
         await fazerLogout();
+        return false;
     } else {
         document.getElementById('nome-motorista').textContent = `Olá, ${data.nome}`;
 
         // Se já concluiu, manda pro resultado final
         if (data.status_integracao === 'Concluído') {
             window.location.href = 'resultado.html';
+            return false;
         } else {
             // Registra que ele acessou a página de materiais
             await supabase
@@ -43,6 +45,7 @@ async function verificarSessaoERegistrarAcesso() {
                 .update({ materiais_acessados: true })
                 .eq('id', session.user.id);
         }
+        return true;
     }
 }
 
@@ -56,7 +59,7 @@ function configurarBotaoDownload() {
 // ==========================================
 
 function carregarApresentacao() {
-    pdfjsLib.getDocument(APRESENTACAO_PDF).promise.then(function(pdfDoc_) {
+    pdfjsLib.getDocument({ url: APRESENTACAO_PDF, isEvalSupported: false }).promise.then(function(pdfDoc_) {
         pdfDoc = pdfDoc_;
         document.getElementById('page-count').textContent = pdfDoc.numPages;
         renderizarPagina(pageNum);
@@ -100,13 +103,18 @@ function renderizarPagina(num) {
         
         const renderTask = page.render(renderContext);
 
-        renderTask.promise.then(function() {
+        return renderTask.promise.then(function() {
             pageRendering = false;
             if (pageNumPending !== null) {
                 renderizarPagina(pageNumPending);
                 pageNumPending = null;
             }
         });
+    }).catch(function(error) {
+        pageRendering = false;
+        pageNumPending = null;
+        console.error('Erro ao renderizar PDF:', error);
+        document.getElementById('page-num').textContent = 'Erro ao carregar slide';
     });
 
     document.getElementById('page-num').textContent = num;
@@ -127,13 +135,13 @@ function queueRenderPage(num) {
 }
 
 document.getElementById('btn-prev').addEventListener('click', () => {
-    if (pageNum <= 1) return;
+    if (!pdfDoc || pageNum <= 1) return;
     pageNum--;
     queueRenderPage(pageNum);
 });
 
 document.getElementById('btn-next').addEventListener('click', () => {
-    if (pageNum >= pdfDoc.numPages) return;
+    if (!pdfDoc || pageNum >= pdfDoc.numPages) return;
     pageNum++;
     queueRenderPage(pageNum);
 });
@@ -176,7 +184,7 @@ document.addEventListener('fullscreenchange', () => {
     if (pdfDoc) {
         // Um pequeno delay para dar tempo do navegador ajustar a tela antes de re-renderizar
         setTimeout(() => {
-            renderizarPagina(pageNum);
+            queueRenderPage(pageNum);
         }, 200);
     }
 });

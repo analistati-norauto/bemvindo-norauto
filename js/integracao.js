@@ -1,5 +1,5 @@
 document.addEventListener('DOMContentLoaded', async () => {
-    await verificarAcessoMotorista();
+    if (!await verificarAcessoMotorista()) return;
     configurarVideo();
 });
 
@@ -8,19 +8,20 @@ async function verificarAcessoMotorista() {
     
     if (!session) {
         window.location.href = 'index.html';
-        return;
+        return false;
     }
 
     const { data, error } = await supabase
         .from('usuarios')
-        .select('nome, tipo, status_integracao')
+        .select('nome, tipo, status_integracao, ativo')
         .eq('id', session.user.id)
         .single();
 
-    if (error || !data || data.tipo !== 'Motorista') {
+    if (error || !data || data.ativo !== true || data.tipo !== 'Motorista') {
         alert('Acesso negado.');
         await supabase.auth.signOut();
         window.location.href = 'index.html';
+        return false;
     } else {
         document.getElementById('nome-motorista').textContent = `Olá, ${data.nome}`;
 
@@ -35,7 +36,9 @@ async function verificarAcessoMotorista() {
         // Se já concluiu, avisa que já está pronto
         if (data.status_integracao === 'Concluído') {
             window.location.href = 'resultado.html';
+            return false;
         }
+        return true;
     }
 }
 
